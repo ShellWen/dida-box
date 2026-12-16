@@ -135,6 +135,26 @@ impl ksni::Tray for Tray {
             }),
             ..Default::default()
         }.into());
+        const BRIGHTNESS: [u8; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+        let brightness = self.config.as_ref().map(|config| config.openrgb_max_brightness);
+        menu.push(SubMenu {
+            label: brightness.map_or_else(|| "OpenRGB max brightness".into(), |value| format!("OpenRGB max brightness: {value}%")),
+            enabled: connected,
+            submenu: vec![RadioGroup {
+                selected: BRIGHTNESS.iter().position(|&value| Some(value) == brightness).unwrap_or(usize::MAX),
+                options: BRIGHTNESS.iter().map(|value| RadioItem {
+                    label: format!("{value}%"),
+                    enabled: connected,
+                    ..Default::default()
+                }).collect(),
+                select: Box::new(|tray: &mut Self, index| {
+                    if let Some(&value) = BRIGHTNESS.get(index) {
+                        tray.send(Action::Set("openrgb_max_brightness", value.into()));
+                    }
+                }),
+            }.into()],
+            ..Default::default()
+        }.into());
         menu.push(SubMenu {
             label: "Panel".into(),
             enabled: connected,

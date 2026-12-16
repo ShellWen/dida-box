@@ -10,6 +10,7 @@ use tokio::{
 };
 
 use super::audio::{BANDS, Spectrum};
+use crate::config::Settings;
 
 const PROTOCOL: u32 = 6;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -28,7 +29,7 @@ const PER_LED_COLOR: u32 = 1 << 5;
 pub(super) async fn run(
     address: SocketAddr,
     devices: Vec<String>,
-    when_paused: bool,
+    settings: watch::Receiver<Settings>,
     state: watch::Receiver<DisplayState>,
     mut spectrum: watch::Receiver<Spectrum>,
     mut shutdown: watch::Receiver<bool>,
@@ -39,7 +40,7 @@ pub(super) async fn run(
         tokio::select! {
             biased;
             _ = stopped(&mut shutdown) => return Ok(()),
-            result = session(address, &devices, when_paused, &state, &mut spectrum, &status) => {
+            result = session(address, &devices, &settings, &state, &mut spectrum, &status) => {
                 if let Err(error) = result {
                     eprintln!("OpenRGB {address}: {error:#}; reconnecting in 2 seconds");
                     report(&status, &format!("OpenRGB SDK unavailable: {error:#}; retrying in 2 seconds"));
@@ -176,7 +177,7 @@ impl Client {
 async fn session(
     address: SocketAddr,
     devices: &[String],
-    when_paused: bool,
+    settings: &watch::Receiver<Settings>,
     state: &watch::Receiver<DisplayState>,
     spectrum: &mut watch::Receiver<Spectrum>,
     status: &watch::Sender<String>,
@@ -212,6 +213,10 @@ async fn session(
         if client.dirty {
             continue;
         }
+        let (when_paused, max_brightness) = {
+            let settings = settings.borrow();
+            (settings.openrgb_when_paused, settings.openrgb_max_brightness)
+        };
         let mut selected = false;
         let mut output_status = None;
         for &device in &ids {
@@ -241,12 +246,16 @@ async fn session(
             } else {
                 &[0.0; BANDS]
             };
+            let size = 6 + usize::from(controller.leds) * 4;
+            client.header(device, UPDATE_LEDS, size);
+            client.send.extend_from_slice(&(size as u32).to_le_bytes());
+            client.send.extend_from_slice(&controller.leds.to_le_bytes());
             build_colors(
-                &mut client,
-                device,
+                &mut client.send,
                 controller.leds,
                 &zones,
                 accent,
+                max_brightness,
                 levels,
             );
             // The SDK has no atomic mode-check/update: another client can race this gate.
@@ -443,17 +452,13 @@ fn parse_matrix(data: &mut Cursor<'_>) -> Result<()> {
 }
 
 fn build_colors(
-    client: &mut Client,
-    device: u32,
+    output: &mut Vec<u8>,
     leds: u16,
     zones: &[Zone],
     accent: u32,
+    max_brightness: u8,
     levels: &[f32; BANDS],
 ) {
-    let size = 6 + usize::from(leds) * 4;
-    client.header(device, UPDATE_LEDS, size);
-    client.send.extend_from_slice(&(size as u32).to_le_bytes());
-    client.send.extend_from_slice(&leds.to_le_bytes());
     let amplitude = |value: f32| {
         if value.is_finite() {
             value.clamp(0.0, 1.0)
@@ -462,12 +467,14 @@ fn build_colors(
         }
     };
     let energy = (levels.iter().map(|&v| amplitude(v).powi(2)).sum::<f32>() / BANDS as f32).sqrt();
-    let rgb = [(accent >> 16) as u8, (accent >> 8) as u8, accent as u8];
+    let scale = f32::from(max_brightness) / 100.0;
+    let [r, g, b] = [(accent >> 16) as u8, (accent >> 8) as u8, accent as u8]
+        .map(|channel| f32::from(channel) * scale);
     let mut push = |level: f32| {
-        client.send.extend_from_slice(&[
-            (f32::from(rgb[0]) * level).round() as u8,
-            (f32::from(rgb[1]) * level).round() as u8,
-            (f32::from(rgb[2]) * level).round() as u8,
+        output.extend_from_slice(&[
+            (r * level).round() as u8,
+            (g * level).round() as u8,
+            (b * level).round() as u8,
             0,
         ]);
     };
@@ -489,5 +496,31 @@ fn build_colors(
     }
     for _ in written..usize::from(leds) {
         push(energy);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_brightness_scales_the_gradient_and_uniform_leds() {
+        let zones = [
+            Zone { linear: true, leds: 3 },
+            Zone { linear: false, leds: 1 },
+        ];
+        let mut levels = [0.0; BANDS];
+        levels[BANDS / 2..].fill(1.0);
+        let colors = |limit| {
+            let mut bytes = Vec::new();
+            build_colors(&mut bytes, 5, &zones, 0xc8643c, limit, &levels);
+            bytes
+        };
+        assert_eq!(colors(0), [0; 20]);
+        assert_eq!(&colors(100)[8..12], &[200, 100, 60, 0]);
+        assert_eq!(
+            colors(70),
+            [0, 0, 0, 0, 70, 35, 21, 0, 140, 70, 42, 0, 99, 49, 30, 0, 99, 49, 30, 0]
+        );
     }
 }

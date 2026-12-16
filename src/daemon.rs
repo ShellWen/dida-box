@@ -74,8 +74,7 @@ impl Kind {
             Self::Display => old.device != new.device || old.device_index != new.device_index
                 || old.force_driver != new.force_driver || old.size != new.size || old.rotation != new.rotation
                 || old.ui != new.ui || old.fps != new.fps || old.quality != new.quality || old.baud != new.baud,
-            Self::Lighting => old.openrgb != new.openrgb || old.openrgb_device != new.openrgb_device
-                || old.openrgb_when_paused != new.openrgb_when_paused,
+            Self::Lighting => old.openrgb != new.openrgb || old.openrgb_device != new.openrgb_device,
         }
     }
 
@@ -126,17 +125,11 @@ async fn supervise(
             }
         }
         let (stop, stop_rx) = watch::channel(false);
-        let worker_settings = current.clone();
-        let worker_status = status.clone();
-        let worker_playback = playback.clone();
-        let worker_commands = commands.clone();
-        let mut worker = tokio::spawn(async move {
-            match kind {
-                Kind::Provider => provider(worker_settings, worker_playback, worker_commands, stop_rx, worker_status).await,
-                Kind::Display => display(worker_settings, worker_playback.subscribe(), stop_rx, worker_status).await,
-                Kind::Lighting => lights(worker_settings, worker_playback.subscribe(), stop_rx, worker_status).await,
-            }
-        });
+        let mut worker = match kind {
+            Kind::Provider => tokio::spawn(provider(current.clone(), playback.clone(), commands.clone(), stop_rx, status.clone())),
+            Kind::Display => tokio::spawn(display(current.clone(), playback.subscribe(), stop_rx, status.clone())),
+            Kind::Lighting => tokio::spawn(lights(current.clone(), settings.clone(), playback.subscribe(), stop_rx, status.clone())),
+        };
         let result = tokio::select! {
             result = &mut worker => Some(result),
             _ = stopped(&mut shutdown) => None,
@@ -282,14 +275,15 @@ async fn display(
 }
 
 async fn lights(
-    settings: Settings,
+    initial: Settings,
+    settings: watch::Receiver<Settings>,
     state: watch::Receiver<DisplayState>,
     shutdown: watch::Receiver<bool>,
     status: SharedStatus,
 ) -> Result<()> {
-    let address = settings.openrgb.context("lighting is disabled")?;
+    let address = initial.openrgb.context("lighting is disabled")?;
     let (sender, mut receiver) = watch::channel("starting".to_owned());
-    let lighting = lighting::run(address, settings.openrgb_device, settings.openrgb_when_paused, state, shutdown, sender);
+    let lighting = lighting::run(address, initial.openrgb_device, settings, state, shutdown, sender);
     tokio::pin!(lighting);
     loop {
         let text = receiver.borrow_and_update().clone();

@@ -62,8 +62,9 @@ In the TUI, use the arrow keys to select a setting, then Enter or `e` to edit it
 | `openrgb` | `null` | SDK socket address string; `null` disables lighting |
 | `openrgb_device` | `[]` | Exact device-name strings; empty selects all eligible devices |
 | `openrgb_when_paused` | `false` | Allow audio-reactive lighting without active playback |
+| `openrgb_max_brightness` | `100` | Integer percentage from 0 (black) to 100 (original brightness) |
 
-Settings are saved before being published to workers. Changes take effect while the daemon runs by restarting the affected provider, display or lighting worker; the daemon itself need not restart. Worker failures appear in status and retry after two seconds. Preview reads `size`, `ui` and `fps` when launched; reopen it to pick up changes to those rendering settings.
+Settings are saved before being published to workers. Brightness and playback gating apply on the next lighting frame; other changes restart only the affected worker. Worker failures appear in status and retry after two seconds. Preview reads `size`, `ui` and `fps` when launched; reopen it to pick up changes to those rendering settings.
 
 ### Persistent state and recovery
 
@@ -98,6 +99,7 @@ busctl --user call io.github.shellwen.DidaBox1 /io/github/shellwen/DidaBox1 io.g
 busctl --user call io.github.shellwen.DidaBox1 /io/github/shellwen/DidaBox1 io.github.shellwen.DidaBox1 SetSetting ss openrgb '"127.0.0.1:6742"'
 busctl --user call io.github.shellwen.DidaBox1 /io/github/shellwen/DidaBox1 io.github.shellwen.DidaBox1 SetSetting ss openrgb_device '["LED Strip","Keyboard"]'
 busctl --user call io.github.shellwen.DidaBox1 /io/github/shellwen/DidaBox1 io.github.shellwen.DidaBox1 SetSetting ss openrgb_when_paused 'true'
+busctl --user call io.github.shellwen.DidaBox1 /io/github/shellwen/DidaBox1 io.github.shellwen.DidaBox1 SetSetting ss openrgb_max_brightness '70'
 ```
 
 Each call saves independently. Use JSON `null` for `device` or `openrgb` to disable that output. Unknown keys, bad JSON/types, invalid settings and unknown commands return D-Bus errors; failed saves do not publish the candidate setting. A setting value is limited to 64 KiB and playback JSON to 2 MiB. Commands fail when the provider is unavailable or its bounded queue is full. Built-in clients bound each D-Bus operation to five seconds and report communication errors rather than silently starting a replacement daemon.
@@ -158,7 +160,7 @@ The daemon can run without a desktop session, provided its user manager and sess
 
 ### Desktop tray
 
-The tray is a separate desktop-session process, not part of the daemon service. Start `dida-box tray` manually or choose **Dida Box Tray** in the application launcher. **Dida Box** opens the full TUI in a terminal. The tray shows worker/configuration errors, playback controls, panel/source choices and the persistent **OpenRGB without Spotify playback** toggle. Quitting only the tray leaves all daemon outputs running.
+The tray is a separate desktop-session process, not part of the daemon service. Start `dida-box tray` manually or choose **Dida Box Tray** in the application launcher. **Dida Box** opens the full TUI in a terminal. The tray shows worker/configuration errors, playback controls, panel/source choices and the persistent **OpenRGB without Spotify playback** toggle. **OpenRGB max brightness** shows the current percentage and offers 10% steps. Use the TUI or D-Bus for any whole percentage. Quitting only the tray leaves all daemon outputs running.
 
 The package installs `io.github.shellwen.DidaBox.Tray.desktop` under `share/applications`; it does not enable tray autostart. To opt in, add that launcher through your desktop's autostart settings, or copy the installed desktop file to `~/.config/autostart/io.github.shellwen.DidaBox.Tray.desktop`. Keep tray startup in the graphical session, separately from the user daemon.
 
@@ -199,6 +201,8 @@ The provider keeps the last received state while the WebSocket stays open and re
 Lighting is optional; set `openrgb` to a JSON address string such as `"127.0.0.1:6742"` in the TUI or through `SetSetting` as shown above. It does not require a physical display or preview. Enable the OpenRGB SDK server (protocol 3 or newer), and manually select **Direct** mode for each device you want to control, including any independently configured zones. Dida Box skips devices that are not in a supported Direct mode; a nonempty zone explicitly using another mode excludes the whole device.
 
 Set `openrgb_device` to an array such as `["LED Strip","Keyboard"]` to select multiple exact, case-sensitive device names, or `[]` to select all eligible devices. All LEDs share the display's single album-art accent color; audio changes brightness, not hue. Each spectrum band is normalized against its own slow-moving reference spanning 24 dB, so every band reaches dark and full brightness instead of sitting in a narrow range; rises adapt fast, falls slowly. Linear zones interpolate low-to-high spectrum bands along their LED order, so adjacent LEDs form a smooth gradient. Nonlinear zones, single-LED zones and LEDs outside zones use the overall spectrum energy for uniform brightness.
+
+`openrgb_max_brightness` scales every LED linearly rather than clipping peaks. At `70`, a 50% level becomes 35% and a 100% level becomes 70%. Setting `0` keeps sending black to eligible LEDs, unlike disabling `openrgb`, which stops updates. Display and preview brightness are unaffected.
 
 Audio comes from the PipeWire default output sink's monitor: the system mix, including other applications, rather than a Spotify-only stream. Run Dida Box with access to the same user's PipeWire server and session manager (such as WirePlumber), which supplies the default sink and capture routing. The Nix package bundles the PipeWire tools on its runtime `PATH`, and `nix-shell` includes them; other installations need `pw-record` and `pw-metadata` on `PATH`. These tools do not start or configure the audio services for you.
 

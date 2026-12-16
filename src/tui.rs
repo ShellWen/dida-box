@@ -33,6 +33,7 @@ const FIELDS: &[(&str, &str, &str)] = &[
     ("openrgb", "OpenRGB server", "JSON string socket address, or null to disable lighting"),
     ("openrgb_device", "OpenRGB device names", "JSON array of strings; [] clears the selection"),
     ("openrgb_when_paused", "OpenRGB without playback", "Enter toggles true/false; e edits a JSON boolean"),
+    ("openrgb_max_brightness", "OpenRGB max brightness (%)", "Integer 0-100; 0 turns lights off, 100 keeps full brightness"),
 ];
 
 struct Terminal;

@@ -29,6 +29,7 @@ pub struct Settings {
     pub openrgb: Option<SocketAddr>,
     pub openrgb_device: Vec<String>,
     pub openrgb_when_paused: bool,
+    pub openrgb_max_brightness: u8,
 }
 
 impl Default for Settings {
@@ -49,6 +50,7 @@ impl Default for Settings {
             openrgb: None,
             openrgb_device: Vec::new(),
             openrgb_when_paused: false,
+            openrgb_max_brightness: 100,
         }
     }
 }
@@ -77,6 +79,7 @@ impl Settings {
             ensure!(address.port() != 0, "OpenRGB port must not be zero");
         }
         ensure!(self.openrgb_device.iter().all(|name| !name.is_empty() && !name.contains('\0')), "OpenRGB device names must not be empty or contain NUL");
+        ensure!(self.openrgb_max_brightness <= 100, "OpenRGB max brightness must be between 0 and 100");
         Ok(())
     }
 
