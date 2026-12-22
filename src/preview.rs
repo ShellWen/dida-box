@@ -10,7 +10,7 @@ use dida_core::{DisplayCommand, DisplayContent, DisplayState, ScreenSize, TimedT
 use serde::Deserialize;
 use tokio::sync::{mpsc, watch};
 
-use crate::control::Client;
+use crate::{config::Theme, control::Client};
 
 #[derive(Deserialize)]
 struct Playback {
@@ -154,7 +154,7 @@ async fn follow(
     }
 }
 
-pub fn run(snapshot: Option<PathBuf>) -> Result<()> {
+pub fn run(snapshot: Option<PathBuf>, theme: Option<Theme>) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -172,7 +172,8 @@ pub fn run(snapshot: Option<PathBuf>) -> Result<()> {
     })?;
     let [width, height] = settings.size.unwrap_or([360, 960]);
     let dimensions = ScreenSize::new(width, height)?;
-    let panel = dida_ui::panels::create(&settings.ui)?;
+    let light_mode = runtime.block_on(theme.unwrap_or(settings.theme).light_mode(&client.connection));
+    let panel = dida_ui::panels::create(&settings.ui, light_mode)?;
     let (shutdown, shutdown_rx) = watch::channel(false);
     let (states, states_rx) = watch::channel(initial);
     let (commands, command_rx) = mpsc::channel(16);

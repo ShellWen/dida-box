@@ -10,6 +10,8 @@ use gpui::{
     relative, rgb, rgba, size,
 };
 
+use crate::palette::Palette;
+
 pub fn text_line(text: Arc<str>, font_size: f32, color: u32) -> Div {
     div()
         .w_full()
@@ -19,7 +21,7 @@ pub fn text_line(text: Arc<str>, font_size: f32, color: u32) -> Div {
         .child(SharedString::from(text))
 }
 
-pub fn metadata(title: Arc<str>, subtitle: Arc<str>, accent: u32, compact: bool) -> Div {
+pub fn metadata(title: Arc<str>, subtitle: Arc<str>, colors: &Palette, compact: bool) -> Div {
     let title_size = if compact { 28. } else { 32. };
     div()
         .w_full()
@@ -28,7 +30,7 @@ pub fn metadata(title: Arc<str>, subtitle: Arc<str>, accent: u32, compact: bool)
         .gap_2()
         .flex_shrink_0()
         .child(
-            text_line(title, title_size, 0xffffff)
+            text_line(title, title_size, colors.foreground)
                 .line_height(px(title_size * 1.2))
                 .font_weight(FontWeight::BLACK)
                 .line_clamp(2),
@@ -43,10 +45,10 @@ pub fn metadata(title: Arc<str>, subtitle: Arc<str>, accent: u32, compact: bool)
                         .size(px(6.))
                         .flex_shrink_0()
                         .rounded_full()
-                        .bg(rgb(accent)),
+                        .bg(rgb(colors.accent)),
                 )
                 .child(
-                    text_line(subtitle, if compact { 22. } else { 26. }, 0xbabac0)
+                    text_line(subtitle, if compact { 22. } else { 26. }, colors.artist)
                         .min_w_0()
                         .font_weight(FontWeight::BOLD)
                         .line_clamp(1),
@@ -106,8 +108,8 @@ struct LyricLayout {
     scroll: LyricScroll,
 }
 
-fn lyric_text(text: Arc<str>, font_size: f32) -> Div {
-    text_line(text, font_size, 0xffffff)
+fn lyric_text(text: Arc<str>, font_size: f32, color: u32) -> Div {
+    text_line(text, font_size, color)
         .line_height(px(font_size * 1.22))
         .font_weight(FontWeight::BLACK)
 }
@@ -116,8 +118,11 @@ pub fn timeline(
     lines: Arc<[TimedText]>,
     index: Option<usize>,
     now: Instant,
-    background: u32,
+    colors: &Palette,
 ) -> Div {
+    let foreground = colors.foreground;
+    let background = colors.background;
+    let idle = colors.idle_lyric_opacity;
     div()
         .flex_1()
         .min_w_0()
@@ -141,7 +146,8 @@ pub fn timeline(
                                 .iter()
                                 .map(|line| {
                                     let mut text =
-                                        lyric_text(line.text.clone(), font_size).into_any_element();
+                                        lyric_text(line.text.clone(), font_size, foreground)
+                                            .into_any_element();
                                     let measured = text.layout_as_root(
                                         size(
                                             AvailableSpace::Definite(bounds.size.width),
@@ -199,10 +205,11 @@ pub fn timeline(
                             } else {
                                 0.
                             };
-                            let opacity = 0.22 + 0.78 * emphasis;
-                            let mut text = lyric_text(lines[i].text.clone(), layout.font_size)
-                                .opacity(opacity)
-                                .into_any_element();
+                            let opacity = idle + (1. - idle) * emphasis;
+                            let mut text =
+                                lyric_text(lines[i].text.clone(), layout.font_size, foreground)
+                                    .opacity(opacity)
+                                    .into_any_element();
                             text.layout_as_root(
                                 size(
                                     AvailableSpace::Definite(bounds.size.width),
@@ -279,14 +286,14 @@ struct Artwork {
     image: Option<Arc<RenderImage>>,
 }
 
-pub fn album_art(data: Option<Arc<[u8]>>, edge: f32) -> Div {
+pub fn album_art(data: Option<Arc<[u8]>>, edge: f32, colors: &Palette) -> Div {
     div()
         .w(px(edge))
         .h(px(edge))
         .flex_shrink_0()
         .relative()
         .rounded(px(6.))
-        .bg(rgb(0x1c1d22))
+        .bg(rgb(colors.sleeve))
         .overflow_hidden()
         .child(
             div()
@@ -309,7 +316,7 @@ pub fn album_art(data: Option<Arc<[u8]>>, edge: f32) -> Div {
                             div()
                                 .size(px(edge * 0.2))
                                 .rounded_full()
-                                .bg(rgb(0x343640))
+                                .bg(rgb(colors.label))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -350,7 +357,7 @@ pub fn album_art(data: Option<Arc<[u8]>>, edge: f32) -> Div {
         )
 }
 
-pub fn progress(position: Duration, duration: Duration, accent: u32) -> Div {
+pub fn progress(position: Duration, duration: Duration, colors: &Palette) -> Div {
     let fraction = if duration.is_zero() {
         0.
     } else {
@@ -368,8 +375,8 @@ pub fn progress(position: Duration, duration: Duration, accent: u32) -> Div {
                 .w_full()
                 .rounded_full()
                 .overflow_hidden()
-                .bg(rgb(0x34363e))
-                .child(div().h_full().w(relative(fraction)).bg(rgb(accent))),
+                .bg(rgb(colors.track))
+                .child(div().h_full().w(relative(fraction)).bg(rgb(colors.accent))),
         )
         .child(
             div()
@@ -377,7 +384,7 @@ pub fn progress(position: Duration, duration: Duration, accent: u32) -> Div {
                 .justify_between()
                 .text_size(px(22.))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(0xc7c9d1))
+                .text_color(rgb(colors.secondary))
                 .child(format!("{}:{:02}", position / 60, position % 60))
                 .child(format!("{}:{:02}", duration / 60, duration % 60)),
         )

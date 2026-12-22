@@ -39,6 +39,8 @@ dida-box tui                     # Edit settings and inspect worker status
 dida-box tray                    # Run independent desktop tray controls
 dida-box preview                 # Open an independent local preview
 dida-box snapshot /tmp/dida.png   # Render the current playback state to a PNG and exit
+dida-box preview --theme light   # Try light mode without changing the display
+dida-box snapshot /tmp/light.png --theme light
 dida-box status                  # Print runtime status as JSON
 ```
 
@@ -54,6 +56,7 @@ In the TUI, use the arrow keys to select a setting, then Enter or `e` to edit it
 | `size` | `null` | `[width,height]`; physical native-size check, and local preview/snapshot canvas size |
 | `rotation` | `null` | Driver default, or clockwise `0`, `90`, `180`, `270` |
 | `ui` | `"timeline"` | `"timeline"` or `"summary"` |
+| `theme` | `"system"` | `"system"` (follow desktop), `"light"` or `"dark"` for both layouts |
 | `source` | `"spotify"` | `"spotify"` or `"demo"` |
 | `spotify_listen` | `"127.0.0.1:17876"` | Loopback socket address with a nonzero port |
 | `fps` | `10` | Integer from 1 to 30 |
@@ -64,7 +67,11 @@ In the TUI, use the arrow keys to select a setting, then Enter or `e` to edit it
 | `openrgb_when_paused` | `false` | Allow audio-reactive lighting without active playback |
 | `openrgb_max_brightness` | `100` | Integer percentage from 0 (black) to 100 (original brightness) |
 
-Settings are saved before being published to workers. Brightness and playback gating apply on the next lighting frame; other changes restart only the affected worker. Worker failures appear in status and retry after two seconds. Preview reads `size`, `ui` and `fps` when launched; reopen it to pick up changes to those rendering settings.
+Settings are saved before being published to workers. Brightness and playback gating apply on the next lighting frame; other changes restart only the affected worker. Worker failures appear in status and retry after two seconds. Preview reads `size`, `ui`, `theme` and `fps` when launched; reopen it to pick up changes to those rendering settings.
+
+Choose **Theme** in the tray or edit `theme` in the TUI. By default the display and preview follow desktop color changes through the XDG Settings portal. If the desktop has no preference or the portal is unavailable, they use dark mode. Light mode fills the screen with the album color and chooses dark or light text for contrast.
+
+Preview and snapshot accept `--theme system`, `--theme light` or `--theme dark` without changing the saved setting, the physical display or OpenRGB.
 
 ### Persistent state and recovery
 

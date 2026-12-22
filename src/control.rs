@@ -151,7 +151,7 @@ trait Backend {
 }
 
 pub struct Client {
-    connection: zbus::Connection,
+    pub(crate) connection: zbus::Connection,
 }
 
 async fn bounded<T>(operation: impl Future<Output = zbus::Result<T>>) -> Result<T> {

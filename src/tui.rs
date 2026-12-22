@@ -25,6 +25,7 @@ const FIELDS: &[(&str, &str, &str)] = &[
     ("size", "Display size", "JSON [width,height], or null for the default size"),
     ("rotation", "Rotation", "JSON integer degrees, or null for the default rotation"),
     ("ui", "Display layout", "JSON string layout name"),
+    ("theme", "Display theme", "JSON string \"system\", \"light\" or \"dark\""),
     ("source", "Playback source", "JSON string source name"),
     ("spotify_listen", "Spotify listener", "JSON string socket address, e.g. \"127.0.0.1:17876\""),
     ("fps", "Frames per second", "Positive JSON integer"),

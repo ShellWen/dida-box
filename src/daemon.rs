@@ -43,6 +43,7 @@ pub async fn run() -> Result<()> {
     for kind in [Kind::Provider, Kind::Display, Kind::Lighting] {
         workers.push(tokio::spawn(supervise(
             kind, settings_rx.clone(), shutdown_rx.clone(), status.clone(), playback.clone(), commands.clone(),
+            connection.clone(),
         )));
     }
     let mut stop = shutdown_rx;
@@ -73,7 +74,8 @@ impl Kind {
             Self::Provider => old.source != new.source || old.spotify_listen != new.spotify_listen,
             Self::Display => old.device != new.device || old.device_index != new.device_index
                 || old.force_driver != new.force_driver || old.size != new.size || old.rotation != new.rotation
-                || old.ui != new.ui || old.fps != new.fps || old.quality != new.quality || old.baud != new.baud,
+                || old.ui != new.ui || old.theme != new.theme || old.fps != new.fps
+                || old.quality != new.quality || old.baud != new.baud,
             Self::Lighting => old.openrgb != new.openrgb || old.openrgb_device != new.openrgb_device,
         }
     }
@@ -108,6 +110,7 @@ async fn supervise(
     status: SharedStatus,
     playback: watch::Sender<DisplayState>,
     commands: Commands,
+    connection: zbus::Connection,
 ) {
     loop {
         if *shutdown.borrow() { break; }
@@ -127,7 +130,7 @@ async fn supervise(
         let (stop, stop_rx) = watch::channel(false);
         let mut worker = match kind {
             Kind::Provider => tokio::spawn(provider(current.clone(), playback.clone(), commands.clone(), stop_rx, status.clone())),
-            Kind::Display => tokio::spawn(display(current.clone(), playback.subscribe(), stop_rx, status.clone())),
+            Kind::Display => tokio::spawn(display(current.clone(), playback.subscribe(), stop_rx, status.clone(), connection.clone())),
             Kind::Lighting => tokio::spawn(lights(current.clone(), settings.clone(), playback.subscribe(), stop_rx, status.clone())),
         };
         let result = tokio::select! {
@@ -207,6 +210,7 @@ async fn display(
     state: watch::Receiver<DisplayState>,
     mut shutdown: watch::Receiver<bool>,
     status: SharedStatus,
+    connection: zbus::Connection,
 ) -> Result<()> {
     let endpoint = settings.device.as_deref().context("display is disabled")?;
     Kind::Display.status(&status, format!("connecting {endpoint}")).await;
@@ -226,7 +230,7 @@ async fn display(
         dida_ui::RenderConfig {
             size: display.logical_size(),
             fps: settings.fps,
-            panel: dida_ui::panels::create(&settings.ui)?,
+            panel: dida_ui::panels::create(&settings.ui, settings.theme.light_mode(&connection).await)?,
             snapshot: None,
         },
         state, frames, stop_rx.clone(),

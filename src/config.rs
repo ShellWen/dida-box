@@ -11,6 +11,14 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    System,
+    Dark,
+    Light,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -21,6 +29,7 @@ pub struct Settings {
     pub size: Option<[u32; 2]>,
     pub rotation: Option<u16>,
     pub ui: String,
+    pub theme: Theme,
     pub source: String,
     pub spotify_listen: SocketAddr,
     pub fps: u32,
@@ -42,6 +51,7 @@ impl Default for Settings {
             size: None,
             rotation: None,
             ui: "timeline".into(),
+            theme: Theme::System,
             source: "spotify".into(),
             spotify_listen: SocketAddr::from(([127, 0, 0, 1], 17876)),
             fps: 10,

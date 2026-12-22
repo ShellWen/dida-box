@@ -2,8 +2,9 @@ use std::time::Instant;
 
 use dida_core::{DisplayState, ScreenSize};
 use gpui::{AnyElement, div, prelude::*, px, rgb};
+use tokio::sync::watch;
 
-use crate::components;
+use crate::{components, palette::Palette};
 
 pub const PANEL_IDS: &[&str] = &["timeline", "summary"];
 
@@ -11,10 +12,13 @@ pub trait Panel<State>: Send + 'static {
     fn render(&mut self, state: &State, viewport: ScreenSize, now: Instant) -> AnyElement;
 }
 
-pub fn create(id: &str) -> anyhow::Result<Box<dyn Panel<DisplayState>>> {
+pub fn create(
+    id: &str,
+    light_mode: watch::Receiver<bool>,
+) -> anyhow::Result<Box<dyn Panel<DisplayState>>> {
     match id {
-        "timeline" => Ok(Box::new(TimelinePanel)),
-        "summary" => Ok(Box::new(SummaryPanel)),
+        "timeline" => Ok(Box::new(TimelinePanel { light_mode })),
+        "summary" => Ok(Box::new(SummaryPanel { light_mode })),
         _ => anyhow::bail!(
             "unknown UI module {id:?}; available: {}",
             PANEL_IDS.join(", ")
@@ -22,15 +26,13 @@ pub fn create(id: &str) -> anyhow::Result<Box<dyn Panel<DisplayState>>> {
     }
 }
 
-fn accent_background(accent: u32) -> u32 {
-    [16, 8, 0].into_iter().fold(0, |color, shift| {
-        let channel = (((accent >> shift) & 0xff) * 8 + 16 * 92) / 100;
-        color | (channel << shift)
-    })
+pub struct TimelinePanel {
+    pub light_mode: watch::Receiver<bool>,
 }
 
-pub struct TimelinePanel;
-pub struct SummaryPanel;
+pub struct SummaryPanel {
+    pub light_mode: watch::Receiver<bool>,
+}
 
 impl Panel<DisplayState> for TimelinePanel {
     fn render(&mut self, state: &DisplayState, viewport: ScreenSize, now: Instant) -> AnyElement {
@@ -39,16 +41,16 @@ impl Panel<DisplayState> for TimelinePanel {
         let width = viewport.width as f32 - padding * 2.;
         let album_art_size = width.min(viewport.height as f32 * 0.25);
         let content = &state.content;
-        let background = accent_background(content.accent);
+        let colors = Palette::new(content.accent, *self.light_mode.borrow());
         let metadata = components::metadata(
             content.title.clone(),
             content.subtitle.clone(),
-            content.accent,
+            &colors,
             !portrait,
         );
         let timeline = if content.timeline.is_empty() {
             div().flex_1().min_h_0().pt_8().overflow_hidden().child(
-                components::text_line(content.body.clone(), 34., 0xc7c9d1)
+                components::text_line(content.body.clone(), 34., colors.secondary)
                     .font_weight(gpui::FontWeight::BOLD),
             )
         } else {
@@ -56,15 +58,14 @@ impl Panel<DisplayState> for TimelinePanel {
                 content.timeline.clone(),
                 state.timeline_index_at(now),
                 now,
-                background,
+                &colors,
             )
         };
-        let progress =
-            components::progress(state.position_at(now), content.duration, content.accent);
+        let progress = components::progress(state.position_at(now), content.duration, &colors);
         let root = div()
             .size_full()
-            .bg(rgb(background))
-            .text_color(rgb(0xffffff))
+            .bg(rgb(colors.background))
+            .text_color(rgb(colors.foreground))
             .font_family("Source Han Sans SC")
             .p(px(padding))
             .overflow_hidden();
@@ -84,6 +85,7 @@ impl Panel<DisplayState> for TimelinePanel {
                         .child(components::album_art(
                             content.album_art.clone(),
                             album_art_size,
+                            &colors,
                         ))
                         .child(metadata),
                 )
@@ -105,6 +107,7 @@ impl Panel<DisplayState> for TimelinePanel {
                             content.album_art.clone(),
                             ((width - 32.) * 0.28 * 0.82)
                                 .min((viewport.height as f32 - padding * 2.) * 0.38),
+                            &colors,
                         ))
                         .child(
                             div()
@@ -126,40 +129,40 @@ impl Panel<DisplayState> for SummaryPanel {
     fn render(&mut self, state: &DisplayState, _: ScreenSize, now: Instant) -> AnyElement {
         let content = &state.content;
         let position = state.position_at(now);
-        let background = accent_background(content.accent);
+        let colors = Palette::new(content.accent, *self.light_mode.borrow());
         div()
             .size_full()
-            .bg(rgb(background))
-            .text_color(rgb(0xffffff))
+            .bg(rgb(colors.background))
+            .text_color(rgb(colors.foreground))
             .font_family("Source Han Sans SC")
             .p_4()
             .flex()
             .flex_col()
             .gap_4()
             .overflow_hidden()
-            .child(components::album_art(content.album_art.clone(), 240.))
+            .child(components::album_art(
+                content.album_art.clone(),
+                240.,
+                &colors,
+            ))
             .child(components::metadata(
                 content.title.clone(),
                 content.subtitle.clone(),
-                content.accent,
+                &colors,
                 false,
             ))
             .child(
                 div()
                     .text_size(px(60.))
                     .font_weight(gpui::FontWeight::BLACK)
-                    .text_color(rgb(content.accent))
+                    .text_color(rgb(colors.accent))
                     .child(format!(
                         "{:02}:{:02}",
                         position.as_secs() / 60,
                         position.as_secs() % 60
                     )),
             )
-            .child(components::progress(
-                position,
-                content.duration,
-                content.accent,
-            ))
+            .child(components::progress(position, content.duration, &colors))
             .into_any_element()
     }
 }

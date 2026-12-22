@@ -5,7 +5,7 @@ use ksni::{TrayMethods, menu::*};
 use serde::Deserialize;
 use tokio::{process::{Child, Command}, sync::mpsc, time};
 
-use crate::{config::Settings, control::Client};
+use crate::{config::{Settings, Theme}, control::Client};
 
 #[derive(Clone)]
 enum Action {
@@ -170,6 +170,30 @@ impl ksni::Tray for Tray {
                 select: Box::new(|tray: &mut Self, index| {
                     if let Some(id) = dida_ui::panels::PANEL_IDS.get(index) {
                         tray.send(Action::Set("ui", (*id).into()));
+                    }
+                }),
+            }.into()],
+            ..Default::default()
+        }.into());
+        const THEMES: [(Theme, &str); 3] = [
+            (Theme::System, "Follow desktop"),
+            (Theme::Light, "Always light"),
+            (Theme::Dark, "Always dark"),
+        ];
+        let theme = self.config.as_ref().map(|config| config.theme);
+        menu.push(SubMenu {
+            label: "Theme".into(),
+            enabled: connected,
+            submenu: vec![RadioGroup {
+                selected: THEMES.iter().position(|&(mode, _)| Some(mode) == theme).unwrap_or(usize::MAX),
+                options: THEMES.iter().map(|&(_, label)| RadioItem {
+                    label: label.into(),
+                    enabled: connected,
+                    ..Default::default()
+                }).collect(),
+                select: Box::new(|tray: &mut Self, index| {
+                    if let Some((mode, _)) = THEMES.get(index) {
+                        tray.send(Action::Set("theme", serde_json::json!(mode)));
                     }
                 }),
             }.into()],

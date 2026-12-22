@@ -1,4 +1,5 @@
 pub mod components;
+pub mod palette;
 pub mod panels;
 mod preview;
 
@@ -217,7 +218,11 @@ mod tests {
                 .bg(rgb(0x000000))
                 .flex()
                 .flex_col()
-                .child(components::album_art(art.clone(), 96.))
+                .child(components::album_art(
+                    art.clone(),
+                    96.,
+                    &palette::Palette::new(0, false),
+                ))
                 .child(div().w_full().h(px(8.)).flex_shrink_0().bg(rgb(0x00ff00)))
                 .into_any_element()
         }
@@ -287,7 +292,7 @@ mod tests {
         assert_ne!(pixel(&results[0], 48, 48), [255, 0, 0, 255]);
     }
 
-    struct ClockedTimeline;
+    struct ClockedTimeline(panels::TimelinePanel);
 
     impl panels::Panel<(dida_core::DisplayState, Instant)> for ClockedTimeline {
         fn render(
@@ -296,7 +301,7 @@ mod tests {
             viewport: ScreenSize,
             _: Instant,
         ) -> AnyElement {
-            panels::TimelinePanel.render(&state.0, viewport, state.1)
+            self.0.render(&state.0, viewport, state.1)
         }
     }
 
@@ -343,7 +348,9 @@ mod tests {
             RenderConfig {
                 size,
                 fps: 20,
-                panel: Box::new(ClockedTimeline),
+                panel: Box::new(ClockedTimeline(panels::TimelinePanel {
+                    light_mode: watch::channel(false).1,
+                })),
                 snapshot: None,
             },
             states,
