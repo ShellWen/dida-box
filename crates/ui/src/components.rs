@@ -1,13 +1,14 @@
+mod lyrics;
+
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use dida_core::TimedText;
+use dida_core::DisplayState;
 use gpui::{
-    AnyElement, AvailableSpace, ContentMask, Div, FontWeight, ObjectFit, Pixels, RenderImage,
-    SharedString, canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px,
-    relative, rgb, rgba, size,
+    Div, FontWeight, ObjectFit, RenderImage, SharedString, div, img, linear_color_stop,
+    linear_gradient, prelude::*, px, relative, rgb, rgba,
 };
 
 use crate::palette::Palette;
@@ -56,192 +57,27 @@ pub fn metadata(title: Arc<str>, subtitle: Arc<str>, colors: &Palette, compact: 
         )
 }
 
-#[derive(Clone, Copy)]
-struct LyricRow {
-    top: f32,
-    height: f32,
-}
-
-impl LyricRow {
-    fn center(self) -> f32 {
-        self.top + self.height / 2.
+pub fn timeline(state: &DisplayState, now: Instant, colors: &Palette) -> Div {
+    if state.content.timeline.is_empty() {
+        return div().flex_1().min_h_0().pt_8().overflow_hidden().child(
+            text_line(state.content.body.clone(), 34., colors.secondary)
+                .font_weight(FontWeight::BOLD),
+        );
     }
-}
-
-struct LyricScroll {
-    from: f32,
-    target: f32,
-    started: Instant,
-    previous: Option<usize>,
-    current: Option<usize>,
-}
-
-impl LyricScroll {
-    fn progress(&self, now: Instant) -> f32 {
-        if self.from == self.target {
-            return 1.;
-        }
-        let t = (now.saturating_duration_since(self.started).as_secs_f32() / 0.6).min(1.);
-        1. - (1. - t).powi(3)
-    }
-
-    fn center(&self, now: Instant) -> f32 {
-        self.from + (self.target - self.from) * self.progress(now)
-    }
-
-    fn retarget(&mut self, index: Option<usize>, center: f32, now: Instant) {
-        if self.current != index {
-            self.from = self.center(now);
-            self.target = center;
-            self.started = now;
-            self.previous = self.current;
-            self.current = index;
-        }
-    }
-}
-
-struct LyricLayout {
-    source: Arc<[TimedText]>,
-    width: Pixels,
-    font_size: f32,
-    rows: Vec<LyricRow>,
-    scroll: LyricScroll,
-}
-
-fn lyric_text(text: Arc<str>, font_size: f32, color: u32) -> Div {
-    text_line(text, font_size, color)
-        .line_height(px(font_size * 1.22))
-        .font_weight(FontWeight::BLACK)
-}
-
-pub fn timeline(
-    lines: Arc<[TimedText]>,
-    index: Option<usize>,
-    now: Instant,
-    colors: &Palette,
-) -> Div {
-    let foreground = colors.foreground;
     let background = colors.background;
-    let idle = colors.idle_lyric_opacity;
     div()
         .flex_1()
         .min_w_0()
         .min_h_0()
         .relative()
         .overflow_hidden()
-        .child(
-            canvas(
-                move |bounds, window, cx| {
-                    let font_size = (f32::from(bounds.size.width) * 0.17).clamp(40., 52.);
-                    let current = index.filter(|&i| i < lines.len());
-                    let layout =
-                        window.use_keyed_state("lyric-layout", cx, |_, _| None::<LyricLayout>);
-                    layout.update(cx, |cached, cx| {
-                        let rebuild = cached.as_ref().is_none_or(|old| {
-                            !Arc::ptr_eq(&old.source, &lines) || old.width != bounds.size.width
-                        });
-                        if rebuild {
-                            let mut top = 0.;
-                            let rows: Vec<_> = lines
-                                .iter()
-                                .map(|line| {
-                                    let mut text =
-                                        lyric_text(line.text.clone(), font_size, foreground)
-                                            .into_any_element();
-                                    let measured = text.layout_as_root(
-                                        size(
-                                            AvailableSpace::Definite(bounds.size.width),
-                                            AvailableSpace::MinContent,
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                    let height = f32::from(measured.height).max(font_size * 1.22);
-                                    let row = LyricRow { top, height };
-                                    top += height + font_size * 0.7;
-                                    row
-                                })
-                                .collect();
-                            let center = rows
-                                .get(current.unwrap_or(0))
-                                .map_or(0., |row| row.center());
-                            *cached = Some(LyricLayout {
-                                source: lines.clone(),
-                                width: bounds.size.width,
-                                font_size,
-                                rows,
-                                scroll: LyricScroll {
-                                    from: center,
-                                    target: center,
-                                    started: now,
-                                    previous: current,
-                                    current,
-                                },
-                            });
-                        }
-                        let layout = cached.as_mut().unwrap();
-                        let target = layout
-                            .rows
-                            .get(current.unwrap_or(0))
-                            .map_or(0., |row| row.center());
-                        layout.scroll.retarget(current, target, now);
-                        let offset =
-                            f32::from(bounds.size.height) * 0.44 - layout.scroll.center(now);
-                        let progress = layout.scroll.progress(now);
-                        let mut visible = Vec::<AnyElement>::new();
-                        let first = layout
-                            .rows
-                            .partition_point(|row| row.top + row.height + offset <= 0.);
-                        let end = layout.rows.partition_point(|row| {
-                            row.top + offset < f32::from(bounds.size.height)
-                        });
-                        for i in first..end {
-                            let row = layout.rows[i];
-                            let y = row.top + offset;
-                            let emphasis = if Some(i) == current {
-                                progress
-                            } else if Some(i) == layout.scroll.previous {
-                                1. - progress
-                            } else {
-                                0.
-                            };
-                            let opacity = idle + (1. - idle) * emphasis;
-                            let mut text =
-                                lyric_text(lines[i].text.clone(), layout.font_size, foreground)
-                                    .opacity(opacity)
-                                    .into_any_element();
-                            text.layout_as_root(
-                                size(
-                                    AvailableSpace::Definite(bounds.size.width),
-                                    AvailableSpace::MinContent,
-                                ),
-                                window,
-                                cx,
-                            );
-                            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                                text.prepaint_at(bounds.origin + point(px(0.), px(y)), window, cx);
-                            });
-                            visible.push(text);
-                        }
-                        visible
-                    })
-                },
-                |bounds, mut visible, window, cx| {
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        for text in &mut visible {
-                            text.paint(window, cx);
-                        }
-                    });
-                },
-            )
-            .size_full(),
-        )
+        .child(lyrics::view(state, now, colors))
         .children([0., 180.].into_iter().map(|angle| {
             div()
                 .absolute()
                 .left_0()
                 .w_full()
-                .h(px(40.))
+                .h(relative(0.1))
                 .when(angle == 180., |this| this.top_0())
                 .when(angle == 0., |this| this.bottom_0())
                 .bg(linear_gradient(
@@ -250,34 +86,6 @@ pub fn timeline(
                     linear_color_stop(rgba((background << 8) & 0xffffff00), 1.),
                 ))
         }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::LyricScroll;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn lyric_scroll_keeps_continuity_when_seeking_during_a_transition() {
-        let now = Instant::now();
-        let mut scroll = LyricScroll {
-            from: 100.,
-            target: 100.,
-            started: now,
-            previous: Some(0),
-            current: Some(0),
-        };
-        scroll.retarget(Some(1), 400., now);
-        assert_eq!(scroll.center(now), 100.);
-        let midway = now + Duration::from_millis(200);
-        let center = scroll.center(midway);
-        assert!(center > 100. && center < 400.);
-        scroll.retarget(Some(0), 100., midway);
-        assert_eq!(scroll.center(midway), center);
-        assert_eq!(scroll.center(midway + Duration::from_secs(1)), 100.);
-        scroll.retarget(None, 50., midway + Duration::from_secs(1));
-        assert_eq!(scroll.center(midway + Duration::from_secs(2)), 50.);
-    }
 }
 
 #[derive(Default)]

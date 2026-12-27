@@ -48,19 +48,7 @@ impl Panel<DisplayState> for TimelinePanel {
             &colors,
             !portrait,
         );
-        let timeline = if content.timeline.is_empty() {
-            div().flex_1().min_h_0().pt_8().overflow_hidden().child(
-                components::text_line(content.body.clone(), 34., colors.secondary)
-                    .font_weight(gpui::FontWeight::BOLD),
-            )
-        } else {
-            components::timeline(
-                content.timeline.clone(),
-                state.timeline_index_at(now),
-                now,
-                &colors,
-            )
-        };
+        let timeline = components::timeline(state, now, &colors);
         let progress = components::progress(state.position_at(now), content.duration, &colors);
         let root = div()
             .size_full()

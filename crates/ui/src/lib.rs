@@ -118,16 +118,7 @@ fn render_loop<State: Clone + 'static>(
         let image = cx
             .capture_screenshot(window.into())
             .context("reading GPUI GPU framebuffer")?;
-        let image = if image.dimensions() == (viewport.width, viewport.height) {
-            image
-        } else {
-            image::imageops::resize(
-                &image,
-                viewport.width,
-                viewport.height,
-                image::imageops::FilterType::Triangle,
-            )
-        };
+        let image = fit_to_viewport(image, viewport);
         sequence += 1;
         let frame = Frame::new(config.size, image.into_raw(), sequence)?;
         if sequence == 1 {
@@ -154,6 +145,19 @@ fn render_loop<State: Clone + 'static>(
         eprintln!("Saved frame {} to {}", frame.sequence, path.display());
     }
     Ok(())
+}
+
+// Keep the per-frame resampler in the optimized UI crate, outside the generic render loop.
+fn fit_to_viewport(image: image::RgbaImage, viewport: ScreenSize) -> image::RgbaImage {
+    if image.dimensions() == (viewport.width, viewport.height) {
+        return image;
+    }
+    image::imageops::resize(
+        &image,
+        viewport.width,
+        viewport.height,
+        image::imageops::FilterType::Triangle,
+    )
 }
 
 #[cfg(test)]
