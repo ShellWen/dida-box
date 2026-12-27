@@ -64,7 +64,10 @@ fn balanced_wraps(line: &gpui::WrappedLine, width: Pixels) -> Vec<(usize, usize)
         .iter()
         .map(|b| (b.run_ix, b.glyph_ix))
         .collect();
-    let x = |(r, g): (usize, usize)| line.runs()[r].glyphs[g].position.x;
+    let glyph_at = |(r, g): (usize, usize)| &line.runs()[r].glyphs[g];
+    let x = |key| glyph_at(key).position.x;
+    let punctuation = ['，', '。', '、', '！', '？', '；', '：'];
+    let is_han = |c| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}');
     let mut glyphs = line
         .runs()
         .iter()
@@ -77,18 +80,23 @@ fn balanced_wraps(line: &gpui::WrappedLine, width: Pixels) -> Vec<(usize, usize)
         })
         .rev()
         .peekable();
-    // Pull whole words into a short final line without increasing the number of lines.
+    // Balance whole words and Han characters without adding lines.
     let mut right = line.unwrapped_layout.width;
     for i in (0..breaks.len()).rev() {
         let left = if i == 0 { px(0.) } else { x(breaks[i - 1]) };
         let midpoint = (left + right) / 2.;
         while let Some((key, glyph)) = glyphs.next_if(|(_, glyph)| glyph.position.x > left) {
             let at = glyph.position.x;
+            let before = &line.text[..glyph.index];
+            let after = &line.text[glyph.index..];
             if at < x(breaks[i])
                 && right - at <= width
-                && (at - midpoint).abs() < (x(breaks[i]) - midpoint).abs()
-                && line.text[..glyph.index]
-                    .ends_with([' ', '，', '。', '、', '！', '？', '；', '：'])
+                && ((at - midpoint).abs() < (x(breaks[i]) - midpoint).abs()
+                    || line.text[glyph_at(breaks[i]).index..].starts_with(punctuation))
+                && !after.starts_with(punctuation)
+                && (before.ends_with(' ')
+                    || before.ends_with(punctuation)
+                    || after.starts_with(is_han))
             {
                 breaks[i] = key;
             }
@@ -213,7 +221,7 @@ struct Layout {
 
 impl Layout {
     fn new(source: Arc<[TimedText]>, size: Size<Pixels>, now: Instant, window: &Window) -> Self {
-        let font_size = (f32::from(size.width) / 8.75).clamp(24., 48.).round();
+        let font_size = (f32::from(size.width) * 0.17).clamp(40., 52.);
         let mut top = 0.;
         let rows = source
             .iter()
